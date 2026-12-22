@@ -81,7 +81,17 @@ window.KrykhtaFields=(function(){
 	if(missing.length){fail('Цей браузер застарий для гри.\nОнови iOS або відкрий посилання в Safari чи Chrome.',missing.join('\n'));return;}
 	document.getElementById('canvas').addEventListener('webglcontextlost',()=>{document.body.appendChild(status);fail('Телефон зупинив гру, щоб звільнити пам’ять.\nОнови сторінку. Прогрес у хмарі.');});
 	new Engine(config).startGame({onProgress:function(now,all){if(all>0)bar.style.width=Math.min(100,100*now/all)+'%';}})
-		.then(()=>status.remove(),err=>fail('Не вдалося завантажити гру.\nПеревір інтернет і онови сторінку.',err));
+		.then(()=>{status.remove();try{sessionStorage.removeItem('krykhta-again');}catch(e){}},async function(err){
+			// After an update the browser may still keep the old page, whose files are gone. Fetch the new one, once.
+			try{
+				if(!sessionStorage.getItem('krykhta-again')){
+					sessionStorage.setItem('krykhta-again','1');
+					if((await fetch(location.href,{cache:'reload'})).ok){location.reload();return;}
+				}
+				sessionStorage.removeItem('krykhta-again');
+			}catch(e){}
+			fail('Не вдалося завантажити гру.\nПеревір інтернет і онови сторінку.',err);
+		});
 }());
 </script>
 </body>
