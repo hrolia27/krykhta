@@ -80,7 +80,20 @@ window.KrykhtaFields=(function(){
 	const missing=Engine.getMissingFeatures({threads});
 	if(missing.length){fail('Цей браузер застарий для гри.\nОнови iOS або відкрий посилання в Safari чи Chrome.',missing.join('\n'));return;}
 	document.getElementById('canvas').addEventListener('webglcontextlost',()=>{document.body.appendChild(status);fail('Телефон зупинив гру, щоб звільнити пам’ять.\nОнови сторінку. Прогрес у хмарі.');});
-	new Engine(config).startGame({onProgress:function(now,all){if(all>0)bar.style.width=Math.min(100,100*now/all)+'%';}})
+	// A browser may keep an old page for ten minutes. now.txt names the game file of the latest version.
+	async function outdated(){
+		try{
+			const stop=new AbortController();setTimeout(()=>stop.abort(),3000);
+			const reply=await fetch('now.txt',{cache:'no-store',signal:stop.signal}),latest=(await reply.text()).trim();
+			if(!reply.ok||!/^krykhta-[\w.-]+\.pck$/.test(latest)||latest===config.mainPack||sessionStorage.getItem('krykhta-latest')===latest)return false;
+			sessionStorage.setItem('krykhta-latest',latest);
+			if(!(await fetch(location.href,{cache:'reload'})).ok)return false;
+			location.reload();
+			return true;
+		}catch(e){return false;}
+	}
+	outdated().then(old=>{if(!old)start();});
+	function start(){new Engine(config).startGame({onProgress:function(now,all){if(all>0)bar.style.width=Math.min(100,100*now/all)+'%';}})
 		.then(()=>{status.remove();try{sessionStorage.removeItem('krykhta-again');}catch(e){}},async function(err){
 			// After an update the browser may still keep the old page, whose files are gone. Fetch the new one, once.
 			try{
@@ -91,7 +104,7 @@ window.KrykhtaFields=(function(){
 				sessionStorage.removeItem('krykhta-again');
 			}catch(e){}
 			fail('Не вдалося завантажити гру.\nПеревір інтернет і онови сторінку.',err);
-		});
+		});}
 }());
 </script>
 </body>
