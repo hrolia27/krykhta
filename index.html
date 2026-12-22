@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Крихта</title>
+<meta name="description" content="Гра про маленьку французьку кондитерську біля сьомого маршруту.">
+<meta name="theme-color" content="#250b10">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Крихта">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#250b10;color:#fff6e6;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+body{position:fixed;inset:0}
+#canvas{display:block;outline:none}
+#status{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:#250b10;font:17px/1.45 Georgia,"Times New Roman",serif;text-align:center;padding:24px;box-sizing:border-box}
+#status img{width:112px;height:112px;border-radius:25px}
+#status b{font-size:36px;font-weight:500}
+#bar{width:min(260px,70vw);height:6px;border-radius:3px;background:#5b2530;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:#dda354;transition:width .2s}
+#note{max-width:340px;color:#f3d9b0;white-space:pre-line}
+#login input{position:absolute;display:none;box-sizing:border-box;margin:0;padding:0 3.7%;border:2px solid #dda354;background:#fffcf4;color:#48202a;font-family:system-ui,-apple-system,sans-serif;outline:none;-webkit-appearance:none;appearance:none;-webkit-user-select:text;user-select:text;touch-action:auto}
+#login input:focus{border-color:#255c4c}
+#login input:disabled{opacity:1;color:#8a6f68;-webkit-text-fill-color:#8a6f68}
+#login input::placeholder{color:#947870}
+</style>
+
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<form id="login" autocomplete="on" novalidate><button type="submit" style="display:none"></button></form>
+<div id="status"><img src="icon-192.png" alt=""><b>Крихта</b><div id="bar"><i></i></div><div id="note">Розігріваю піч…</div></div>
+<noscript>Для гри потрібен JavaScript.</noscript>
+<script>
+// Real page fields for the login page, see web/field.gd.
+window.KrykhtaFields=(function(){
+	const form=document.getElementById('login'),fields=[];
+	form.addEventListener('submit',function(ev){
+		ev.preventDefault();
+		const secret=fields.find(f=>f.isConnected&&f.type==='password');
+		if(secret&&!secret.value&&document.activeElement!==secret){secret.focus();return;}
+		if(document.activeElement)document.activeElement.blur();
+		if(secret)secret.submitted();
+	});
+	return {make:function(secret,hint,limit,submitted){
+		const f=document.createElement('input');
+		f.type=secret?'password':'email';
+		f.name=secret?'password':'username';
+		f.autocomplete=secret?'current-password':'username';
+		f.placeholder=hint;f.maxLength=limit;f.submitted=submitted;
+		f.setAttribute('aria-label',secret?'Пароль':'Пошта');
+		f.setAttribute('autocapitalize','none');f.setAttribute('autocorrect','off');f.spellcheck=false;
+		f.enterKeyHint=secret?'go':'next';
+		// The phone keyboard pushes the page up and does not always put it back.
+		f.addEventListener('blur',()=>setTimeout(()=>window.scrollTo(0,0),60));
+		fields.push(f);form.appendChild(f);
+		return f;
+	},join:function(url,body,done){
+		// 200 only means the request went through. The game then signs in to see whether it worked.
+		const stop=new AbortController(),late=setTimeout(()=>stop.abort(),14000);
+		fetch(url,{method:'POST',mode:'no-cors',credentials:'omit',headers:{'Content-Type':'text/plain'},body:body,signal:stop.signal})
+			.then(()=>done(200),()=>done(0)).finally(()=>clearTimeout(late));
+	}};
+}());
+</script>
+<script src="engine-ff9a6dd128.js"></script>
+<script>
+(function(){
+	const config={"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": true, "executable": "engine-ff9a6dd128", "experimentalVK": false, "fileSizes": {"engine-ff9a6dd128.wasm": 32012415, "krykhta-1.9.0-7b2ef60265.pck": 18325172}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "mainPack": "krykhta-1.9.0-7b2ef60265.pck"},threads=false;
+	const status=document.getElementById('status'),bar=document.querySelector('#bar i'),note=document.getElementById('note');
+	function fail(text,err){if(err)console.error(err);bar.parentNode.style.display='none';note.textContent=text;}
+	document.addEventListener('gesturestart',ev=>ev.preventDefault());
+	// Safari mutes games when the phone is in silent mode, unless the page says it is a player.
+	if(navigator.audioSession)navigator.audioSession.type='playback';
+	const missing=Engine.getMissingFeatures({threads});
+	if(missing.length){fail('Цей браузер застарий для гри.\nОнови iOS або відкрий посилання в Safari чи Chrome.',missing.join('\n'));return;}
+	document.getElementById('canvas').addEventListener('webglcontextlost',()=>{document.body.appendChild(status);fail('Телефон зупинив гру, щоб звільнити пам’ять.\nОнови сторінку. Прогрес у хмарі.');});
+	new Engine(config).startGame({onProgress:function(now,all){if(all>0)bar.style.width=Math.min(100,100*now/all)+'%';}})
+		.then(()=>status.remove(),err=>fail('Не вдалося завантажити гру.\nПеревір інтернет і онови сторінку.',err));
+}());
+</script>
+</body>
+</html>
+
