@@ -23,7 +23,9 @@ body{position:fixed;inset:0}
 #status b{font-size:36px;font-weight:500}
 #bar{width:min(260px,70vw);height:6px;border-radius:3px;background:#5b2530;overflow:hidden}
 #bar i{display:block;height:100%;width:0;background:#dda354;transition:width .2s}
-#note{max-width:340px;color:#f3d9b0;white-space:pre-line}
+#note{max-width:340px;text-wrap:balance;color:#f3d9b0;white-space:pre-line}
+#again{display:none;font:inherit;color:#fff6e6;background:#255c4c;border:2px solid #dda354;border-radius:14px;padding:12px 26px}
+#why{max-width:340px;font-size:12px;color:#b98f7a;overflow-wrap:anywhere}
 #login input{position:absolute;display:none;box-sizing:border-box;margin:0;padding:0 3.7%;border:2px solid #dda354;background:#fffcf4;color:#48202a;font-family:system-ui,-apple-system,sans-serif;outline:none;-webkit-appearance:none;appearance:none;-webkit-user-select:text;user-select:text;touch-action:auto}
 #login input:focus{border-color:#255c4c}
 #login input:disabled{opacity:1;color:#8a6f68;-webkit-text-fill-color:#8a6f68}
@@ -34,7 +36,7 @@ body{position:fixed;inset:0}
 <body>
 <canvas id="canvas"></canvas>
 <form id="login" autocomplete="on" novalidate><button type="submit" style="display:none"></button></form>
-<div id="status"><img src="icon-192.png" alt=""><b>Крихта</b><div id="bar"><i></i></div><div id="note">Розігріваю піч…</div></div>
+<div id="status"><img src="icon-192.png" alt="" onerror="this.style.visibility='hidden'"><b>Крихта</b><div id="bar"><i></i></div><div id="note">Розігріваю піч…</div><button id="again" type="button">Спробувати ще раз</button><div id="why"></div></div>
 <noscript>Для гри потрібен JavaScript.</noscript>
 <script>
 // Real page fields for the login page, see web/field.gd.
@@ -68,43 +70,173 @@ window.KrykhtaFields=(function(){
 	}};
 }());
 </script>
-<script src="engine-ff9a6dd128.js"></script>
 <script>
 (function(){
-	const config={"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": true, "executable": "engine-ff9a6dd128", "experimentalVK": false, "fileSizes": {"engine-ff9a6dd128.wasm": 32012415, "krykhta-1.9.1-25ffd20e8a.pck": 19489576}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "mainPack": "krykhta-1.9.1-25ffd20e8a.pck"},threads=false;
+	const config={"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": true, "executable": "engine-ff9a6dd128", "experimentalVK": false, "fileSizes": {"engine-ff9a6dd128.wasm": 32012415, "krykhta-1.9.2-e361ac8ffd.pck": 19490056}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "mainPack": "krykhta-1.9.2-e361ac8ffd.pck"},threads=false;
+	// Name of each big file: size, start of its SHA-256. Filled in by tools/web.py.
+	const files={"engine-ff9a6dd128.js": [282807, "c430d0e8fb"], "engine-ff9a6dd128.wasm": [32012415, "ff9a6dd128"], "krykhta-1.9.2-e361ac8ffd.pck": [19490056, "e361ac8ffd"]};
 	const status=document.getElementById('status'),bar=document.querySelector('#bar i'),note=document.getElementById('note');
-	function fail(text,err){if(err)console.error(err);bar.parentNode.style.display='none';note.textContent=text;}
-	document.addEventListener('gesturestart',ev=>ev.preventDefault());
-	// Safari mutes games when the phone is in silent mode, unless the page says it is a player.
-	if(navigator.audioSession)navigator.audioSession.type='playback';
-	const missing=Engine.getMissingFeatures({threads});
-	if(missing.length){fail('Цей браузер застарий для гри.\nОнови iOS або відкрий посилання в Safari чи Chrome.',missing.join('\n'));return;}
-	document.getElementById('canvas').addEventListener('webglcontextlost',()=>{document.body.appendChild(status);fail('Телефон зупинив гру, щоб звільнити пам’ять.\nОнови сторінку. Прогрес у хмарі.');});
+	const again=document.getElementById('again'),why=document.getElementById('why');
+	const keep={get:k=>{try{return sessionStorage.getItem(k);}catch(e){return null;}},set:(k,v)=>{try{v===null?sessionStorage.removeItem(k):sessionStorage.setItem(k,v);return true;}catch(e){return false;}}};
+	const pause=ms=>new Promise(done=>setTimeout(done,ms));
+	const within=(job,ms)=>Promise.race([job,pause(ms).then(()=>{throw new Error('no answer');})]);
+	const all=Object.values(files).reduce((n,f)=>n+f[0],0),got={},ready={};
+	let share=0,trouble='',warmed=0,playing=0,nudge=()=>location.reload();
+
+	// The small line is for a screenshot: what the game was doing when it stopped.
+	function explain(){
+		const icon=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+		why.textContent=[config.mainPack.split('-')[1],Math.round(share*100)+' %',icon?'іконка':'браузер',navigator.onLine?'мережа є':'мережі немає',trouble].filter(Boolean).join(' · ');
+		again.style.display='block';
+	}
+	function fail(text,err){if(err){console.error(err);trouble=String(err.message||err).slice(0,140);}warmed=0;nudge=()=>location.reload();bar.parentNode.style.display='none';note.textContent=text;explain();}
+	again.addEventListener('click',()=>nudge());
+	addEventListener('unhandledrejection',ev=>{trouble=String(ev.reason&&ev.reason.message||ev.reason).slice(0,140);});
+	function tell(){
+		share=Math.max(share,Math.min(1,Object.values(got).reduce((n,v)=>n+v,0)/all));
+		bar.style.width=100*share+'%';
+		note.textContent=share<1?'Завантажую гру… '+Math.floor(100*share)+' %':'Розігріваю піч…';
+		again.style.display='none';why.textContent='';
+	}
+
+	// Phones lose connections half way, and the engine's own loader then waits for ever. This one goes on from
+	// the byte where it stopped, checks the result, and keeps it in the phone: the next start downloads nothing.
+	const shelf=()=>within(caches.open('krykhta'),3000).catch(()=>null);
+	const label=name=>name+'?'+files[name][1];
+	async function bring(name,store){
+		const [size,sum]=files[name];
+		try{
+			const kept=store&&await within(store.match(label(name)),3000),whole=kept&&await within(kept.blob(),8000);
+			if(whole&&whole.size===size){got[name]=size;tell();return whole;}
+		}catch(e){}
+		let parts=[],have=0,idle=0,damaged=0,resume=true;
+		for(;;){
+			const stop=new AbortController(),before=have;
+			const stopped=new Promise((_,no)=>stop.signal.addEventListener('abort',()=>no(new Error('stalled'))));
+			stopped.catch(()=>{});
+			let timer;
+			const alive=()=>{clearTimeout(timer);timer=setTimeout(()=>stop.abort(),15000);};
+			try{
+				alive();
+				const reply=await Promise.race([fetch(name,{signal:stop.signal,headers:have&&resume?{Range:'bytes='+have+'-'}:{}}),stopped]);
+				if(reply.status===404)throw Object.assign(new Error('404 '+name),{gone:true});
+				if(!reply.ok)throw new Error(reply.status+' '+name);
+				if(reply.status===206&&reply.headers.get('Content-Range')!=='bytes '+have+'-'+(size-1)+'/'+size){
+					// The rest came from the packed copy and does not fit. Take the whole file next time.
+					resume=false;stop.abort();throw new Error('wrong part');
+				}
+				if(reply.status!==206){parts=[];have=0;}
+				for(const reader=reply.body.getReader();;){
+					const {done,value}=await Promise.race([reader.read(),stopped]);
+					if(done)break;
+					alive();parts.push(value);have+=value.length;got[name]=have;tell();
+				}
+				if(have<size)throw new Error('cut');
+				const whole=new Blob(parts);parts=[];have=0;
+				if(whole.size!==size||!await right(whole,sum)){
+					if(++damaged>2)throw Object.assign(new Error('damaged '+name),{gone:true});
+					resume=false;throw new Error('damaged');
+				}
+				if(store)await within(store.put(label(name),new Response(whole)),10000).catch(()=>{});
+				return whole;
+			}catch(e){
+				if(e.gone)throw e;
+				trouble=String(e.message||e).slice(0,140);
+			}finally{clearTimeout(timer);}
+			idle=have>before?0:idle+1;
+			if(idle>1){note.textContent='Немає зв’язку. Продовжу сам, щойно він з’явиться.\nМожна перемкнути Wi-Fi або мобільний інтернет.';explain();}
+			await new Promise(go=>{nudge=go;addEventListener('online',go,{once:true});setTimeout(go,Math.min(8000,1000*2**idle));});
+		}
+	}
+	async function right(whole,sum){
+		if(!window.crypto||!crypto.subtle)return true;
+		const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',await whole.arrayBuffer()));
+		return [...hash].map(n=>n.toString(16).padStart(2,'0')).join('').startsWith(sum);
+	}
+	// The engine asks for its files by name and gets the ones that are already here.
+	const net=window.fetch;
+	window.fetch=function(name){
+		const whole=ready[name];
+		if(!whole)return net.apply(this,arguments);
+		delete ready[name];
+		return Promise.resolve(new Response(whole));
+	};
+
 	// A browser may keep an old page for ten minutes. now.txt names the game file of the latest version.
+	const fresh=()=>fetch(location.href,{cache:'reload',signal:late(6000)}).then(r=>r.ok);
+	function late(ms){const stop=new AbortController();setTimeout(()=>stop.abort(),ms);return stop.signal;}
 	async function outdated(){
 		try{
-			const stop=new AbortController();setTimeout(()=>stop.abort(),3000);
-			const reply=await fetch('now.txt',{cache:'no-store',signal:stop.signal}),latest=(await reply.text()).trim();
-			if(!reply.ok||!/^krykhta-[\w.-]+\.pck$/.test(latest)||latest===config.mainPack||sessionStorage.getItem('krykhta-latest')===latest)return false;
-			sessionStorage.setItem('krykhta-latest',latest);
-			if(!(await fetch(location.href,{cache:'reload'})).ok)return false;
+			const reply=await fetch('now.txt',{cache:'no-store',signal:late(3000)}),latest=(await reply.text()).trim();
+			if(!reply.ok||!/^krykhta-[\w.-]+\.pck$/.test(latest)||latest===config.mainPack||keep.get('krykhta-latest')===latest)return false;
+			if(!keep.set('krykhta-latest',latest)||!await fresh())return false;
 			location.reload();
 			return true;
 		}catch(e){return false;}
 	}
-	outdated().then(old=>{if(!old)start();});
-	function start(){new Engine(config).startGame({onProgress:function(now,all){if(all>0)bar.style.width=Math.min(100,100*now/all)+'%';}})
-		.then(()=>{status.remove();try{sessionStorage.removeItem('krykhta-again');}catch(e){}},async function(err){
+
+	// The engine says nothing when it cannot start: the browser's storage does not answer, or memory has run out.
+	// First a plain restart, then one without the storage: the player signs in by hand, the progress is on the server.
+	async function stumble(err){
+		const times=+(keep.get('krykhta-stuck')||0);
+		warmed=0;
+		if(times<2&&keep.set('krykhta-stuck',times+1)){
+			if(times)await within(caches.delete('krykhta'),3000).catch(()=>{});
+			location.reload();
+			return;
+		}
+		keep.set('krykhta-stuck',null);
+		fail('Гра не запустилась.\nЗакрий інші вкладки й спробуй ще раз.',err);
+	}
+	setInterval(()=>{
+		if(document.hidden&&warmed)warmed=Date.now();
+		if(warmed&&Date.now()-warmed>(trouble?10000:35000))stumble(new Error(trouble||'start'));
+	},1000);
+
+	async function start(){
+		if(await outdated())return;
+		const store=window.caches?await shelf():null,names=Object.keys(files);
+		tell();
+		let brought;
+		try{brought=await Promise.all(names.map(name=>bring(name,store)));}
+		catch(err){
 			// After an update the browser may still keep the old page, whose files are gone. Fetch the new one, once.
-			try{
-				if(!sessionStorage.getItem('krykhta-again')){
-					sessionStorage.setItem('krykhta-again','1');
-					if((await fetch(location.href,{cache:'reload'})).ok){location.reload();return;}
-				}
-				sessionStorage.removeItem('krykhta-again');
-			}catch(e){}
-			fail('Не вдалося завантажити гру.\nПеревір інтернет і онови сторінку.',err);
-		});}
+			if(!keep.get('krykhta-again')&&keep.set('krykhta-again','1')&&await fresh().catch(()=>false)){location.reload();return;}
+			keep.set('krykhta-again',null);
+			fail('Не вдалося завантажити гру.\nОнови сторінку.',err);
+			return;
+		}
+		trouble='';share=1;tell();warmed=Date.now();
+		try{
+			const engine=document.createElement('script');
+			engine.textContent=await brought[0].text();
+			document.head.appendChild(engine);
+			const missing=Engine.getMissingFeatures({threads});
+			if(missing.length){fail('Цей браузер застарий для гри.\nОнови iOS або відкрий посилання в Safari чи Chrome.',missing.join('\n'));return;}
+			names.forEach((name,i)=>{if(i)ready[name]=brought[i];});
+			brought=null;
+			if(+keep.get('krykhta-stuck')>1)config.persistentPaths=[];
+			await new Engine(config).startGame();
+		}catch(err){stumble(err);return;}
+		warmed=0;playing=Date.now();status.remove();
+		for(const k of ['krykhta-again','krykhta-stuck'])keep.set(k,null);
+		// Files of earlier versions are not needed any more.
+		if(store)store.keys().then(old=>old.forEach(r=>{if(!names.some(n=>r.url.endsWith('/'+label(n))))store.delete(r);})).catch(()=>{});
+	}
+
+	document.addEventListener('gesturestart',ev=>ev.preventDefault());
+	// Safari mutes games when the phone is in silent mode, unless the page says it is a player.
+	if(navigator.audioSession)navigator.audioSession.type='playback';
+	// A phone takes the memory back from a game left in the background. The engine cannot go on, but a new start is quick.
+	document.getElementById('canvas').addEventListener('webglcontextlost',ev=>{
+		ev.stopImmediatePropagation();ev.preventDefault();
+		document.body.appendChild(status);
+		if(Date.now()-playing<60000){fail('Телефон зупинив гру, щоб звільнити пам’ять.\nЗакрий інші вкладки й спробуй ще раз. Прогрес у хмарі.');return;}
+		note.textContent='Відкриваю гру знову…';
+		const back=()=>{if(!document.hidden)location.reload();};
+		document.addEventListener('visibilitychange',back);back();
+	},true);
+	start();
 }());
 </script>
 </body>
