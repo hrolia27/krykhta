@@ -1,1 +1,1 @@
-krykhta-1.9.2-e361ac8ffd.pck
+krykhta-2.0.0-d70262d02b.pck

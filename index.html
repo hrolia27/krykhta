@@ -44,12 +44,14 @@ window.KrykhtaFields=(function(){
 	const form=document.getElementById('login'),fields=[];
 	form.addEventListener('submit',function(ev){
 		ev.preventDefault();
+		const words=document.activeElement;
+		if(words&&words.plain){words.submitted();return;}
 		const secret=fields.find(f=>f.isConnected&&f.type==='password');
 		if(secret&&!secret.value&&document.activeElement!==secret){secret.focus();return;}
 		if(document.activeElement)document.activeElement.blur();
 		if(secret)secret.submitted();
 	});
-	return {make:function(secret,hint,limit,submitted){
+	return {make:function(secret,hint,limit,submitted,plain){
 		const f=document.createElement('input');
 		f.type=secret?'password':'email';
 		f.name=secret?'password':'username';
@@ -58,6 +60,10 @@ window.KrykhtaFields=(function(){
 		f.setAttribute('aria-label',secret?'Пароль':'Пошта');
 		f.setAttribute('autocapitalize','none');f.setAttribute('autocorrect','off');f.spellcheck=false;
 		f.enterKeyHint=secret?'go':'next';
+		if(plain){
+			f.type='text';f.name='words';f.autocomplete='off';f.plain=true;f.enterKeyHint='send';
+			f.setAttribute('aria-label','Відповідь гостю');f.setAttribute('autocapitalize','sentences');f.spellcheck=true;
+		}
 		// The phone keyboard pushes the page up and does not always put it back.
 		f.addEventListener('blur',()=>setTimeout(()=>window.scrollTo(0,0),60));
 		fields.push(f);form.appendChild(f);
@@ -72,9 +78,9 @@ window.KrykhtaFields=(function(){
 </script>
 <script>
 (function(){
-	const config={"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": true, "executable": "engine-ff9a6dd128", "experimentalVK": false, "fileSizes": {"engine-ff9a6dd128.wasm": 32012415, "krykhta-1.9.2-e361ac8ffd.pck": 19490056}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "mainPack": "krykhta-1.9.2-e361ac8ffd.pck"},threads=false;
+	const config={"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": true, "executable": "engine-ff9a6dd128", "experimentalVK": false, "fileSizes": {"engine-ff9a6dd128.wasm": 32012415, "krykhta-2.0.0-d70262d02b.pck": 1789112, "art-daae08c065.pck": 30716564}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4, "mainPack": "krykhta-2.0.0-d70262d02b.pck", "artPack": "art-daae08c065.pck"},threads=false;
 	// Name of each big file: size, start of its SHA-256. Filled in by tools/web.py.
-	const files={"engine-ff9a6dd128.js": [282807, "c430d0e8fb"], "engine-ff9a6dd128.wasm": [32012415, "ff9a6dd128"], "krykhta-1.9.2-e361ac8ffd.pck": [19490056, "e361ac8ffd"]};
+	const files={"engine-ff9a6dd128.js": [282807, "c430d0e8fb"], "engine-ff9a6dd128.wasm": [32012415, "ff9a6dd128"], "krykhta-2.0.0-d70262d02b.pck": [1789112, "88f5ba22b2"], "art-daae08c065.pck": [30716564, "daae08c065"]};
 	const status=document.getElementById('status'),bar=document.querySelector('#bar i'),note=document.getElementById('note');
 	const again=document.getElementById('again'),why=document.getElementById('why');
 	const keep={get:k=>{try{return sessionStorage.getItem(k);}catch(e){return null;}},set:(k,v)=>{try{v===null?sessionStorage.removeItem(k):sessionStorage.setItem(k,v);return true;}catch(e){return false;}}};
@@ -216,7 +222,9 @@ window.KrykhtaFields=(function(){
 			names.forEach((name,i)=>{if(i)ready[name]=brought[i];});
 			brought=null;
 			if(+keep.get('krykhta-stuck')>1)config.persistentPaths=[];
-			await new Engine(config).startGame();
+			const game=new Engine(config);
+			await game.preloadFile(config.artPack,'/art.pck');
+			await game.startGame();
 		}catch(err){stumble(err);return;}
 		warmed=0;playing=Date.now();status.remove();
 		for(const k of ['krykhta-again','krykhta-stuck'])keep.set(k,null);
